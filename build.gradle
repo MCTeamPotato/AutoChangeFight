@@ -1,101 +1,151 @@
-buildscript {
-    repositories {
-        maven { url = 'https://maven.minecraftforge.net' }
-        maven { url = 'https://maven.parchmentmc.org' }
-        mavenCentral()
-    }
-    dependencies {
-        classpath group: 'net.minecraftforge.gradle', name: 'ForgeGradle', version: '5.1.+', changing: true
-        classpath group: 'org.spongepowered',  name: 'mixingradle', version: '0.7+'
-        classpath 'org.parchmentmc:librarian:1.+'
-    }
+import net.darkhax.curseforgegradle.TaskPublishCurseForge
+import net.darkhax.curseforgegradle.UploadArtifact
+
+plugins {
+    id 'dev.architectury.loom' version '1.10-SNAPSHOT'
+    id "com.gradleup.shadow" version "8.3.9"
+    id 'net.darkhax.curseforgegradle' version '1.1.+'
 }
 
-apply plugin: 'net.minecraftforge.gradle'
-apply plugin: 'org.parchmentmc.librarian.forgegradle'
-apply plugin: 'org.spongepowered.mixin'
+boolean isNeo = loom.platform.get().displayName() == "NeoForge"
 
-version = mod_version
-group = 'com.teampotato.autochangefight'
-archivesBaseName = 'autochangefight'
+configurations {
+    shadow
+    implementation.extendsFrom(shadow)
+}
 
-java.toolchain.languageVersion.set(JavaLanguageVersion.of(8))
+shadowJar {
+    configurations = [project.configurations.shadow]
+    mergeServiceFiles()
+    archiveClassifier = "dev-shadow"
+    exclude "LICENSE_MixinExtras"
+}
 
-minecraft {
-    mappings channel: 'official', version: '1.16.5'
-    // accessTransformer = file('src/main/resources/META-INF/accesstransformer.cfg')
-    runs {
-        client {
-            workingDirectory project.file('run')
-            property 'forge.logging.markers', 'REGISTRIES'
-            property 'forge.logging.console.level', 'info'
+remapJar {
+    dependsOn tasks.named("shadowJar")
+    inputFile = shadowJar.archiveFile
+    archiveClassifier = null
+    exclude "LICENSE_MixinExtras"
+}
 
-            mods {
-                autochangefight {
-                    source sourceSets.main
-                }
-            }
-        }
+group = project.maven_group
+version = "${project.minecraft_version}-${project.mod_version}"
 
-        server {
-            workingDirectory project.file('run')
-            property 'forge.logging.markers', 'REGISTRIES'
-            property 'forge.logging.console.level', 'info'
+base {
+    archivesName = project.archives_name
+}
 
-            mods {
-                autochangefight {
-                    source sourceSets.main
-                }
-            }
-        }
+loom {
+    silentMojangMappingsLicense()
 
-        data {
-            workingDirectory project.file('run')
-            property 'forge.logging.markers', 'REGISTRIES'
-            property 'forge.logging.console.level', 'info'
-            args '--mod', 'autochangefight', '--all', '--output', file('src/generated/resources/'), '--existing', file('src/main/resources/')
-
-            mods {
-                autochangefight {
-                    source sourceSets.main
-                }
-            }
+    if (!isNeo) {
+        forge {
+            mixinConfig "${archives_name}.mixins.json"
         }
     }
 }
-
-sourceSets.main.resources { srcDir 'src/generated/resources' }
 
 repositories {
+    maven { name = "ParchmentMC";    url = 'https://maven.parchmentmc.org' }
+    maven { name = "MinecraftForge"; url = "https://files.minecraftforge.net/maven/" }
+    maven { name = "NeoForged";      url = 'https://maven.neoforged.net/releases' }
+    maven { name = "FabricMC";       url = "https://maven.fabricmc.net/" }
+    maven { name = "Architectury";   url = "https://maven.architectury.dev/" }
     maven {
-        url "https://cursemaven.com"
-        content {
-            includeGroup "curse.maven"
-        }
+        name = "Modrinth"
+        url = "https://api.modrinth.com/maven"
+        content { includeGroup "maven.modrinth" }
+    }
+    maven {
+        name = "CurseMaven"
+        url = "https://cursemaven.com"
+        content { includeGroup "curse.maven" }
     }
 }
+
+def versionMap = [
+    "1.20.1" : [forge: "47.4.2"       , parchment: "2023.09.03", epicfight: "7919289"],
+    "1.16.5" : [forge: "36.2.42"      , parchment: "2022.03.06", epicfight: "4867904"],
+    "1.21.1" : [neo  : "21.1.192"     , parchment: "2024.11.17", epicfight: "7919295"],
+    "1.21.11": [neo  : "21.11.30-beta", parchment: "2025.12.20", epicfight: ""]
+]
+
+HashMap<String, String> versionInfo = versionMap[minecraft_version]
 
 dependencies {
-    implementation fg.deobf("curse.maven:epic-fight-mod-405076:4029362")
-    minecraft 'net.minecraftforge:forge:1.16.5-36.2.39'
-    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
-}
+    minecraft "net.minecraft:minecraft:$project.minecraft_version"
+    mappings loom.layered {
+        officialMojangMappings()
+        parchment("org.parchmentmc.data:parchment-${project.minecraft_version}:${versionInfo.parchment}@zip")
+    }
 
-mixin {
-    add sourceSets.main, "autochangefight.refmap.json"
-    config "autochangefight.mixins.json"
-}
+    modImplementation("curse.maven:epic-fight-mod-405076:${versionInfo.epicfight}")
 
-jar {
-    manifest {
-        attributes([
-            "Implementation-Title": project.name,
-            "Implementation-Version": mod_version,
-            "Implementation-Vendor" :"teampotato",
-            "Implementation-Timestamp": new Date().format("yyyy-MM-dd'T'HH:mm:ssZ"),
-            "MixinConfigs": "autochangefight.mixins.json"
-        ])
+    if (isNeo) {
+        neoForge "net.neoforged:neoforge:${versionInfo.neo}"
+    } else {
+        forge "net.minecraftforge:forge:${project.minecraft_version}-${versionInfo.forge}"
     }
 }
 
-jar.finalizedBy('reobfJar') 
+processResources {
+    inputs.property 'version', project.version
+    if (isNeo) {
+        filesMatching('META-INF/neoforge.mods.toml') {
+            expand version: project.version
+        }
+        exclude("META-INF/mods.toml")
+    } else {
+        filesMatching('META-INF/mods.toml') {
+            expand version: project.version
+        }
+        exclude("META-INF/neoforge.mods.toml")
+    }
+}
+
+def javaInfoMap = [
+        "1.20.1":  [version  : JavaVersion.VERSION_17,  release  : 17, supported: ["Java 17", "Java 21", "Java 22"]],
+        "1.16.5":  [version  : JavaVersion.VERSION_1_8, release  : 8,  supported: ["Java 8", "Java 17", "Java 21", "Java 22"]],
+        "1.21.1":  [version  : JavaVersion.VERSION_21,  release  : 21, supported: ["Java 21", "Java 22"]],
+        "1.21.11": [version  : JavaVersion.VERSION_21,  release  : 21, supported: ["Java 21", "Java 22"]]
+]
+
+def javaInfo = javaInfoMap[minecraft_version]
+
+java {
+    withSourcesJar()
+    JavaVersion javaVer = (JavaVersion) javaInfo.version
+    sourceCompatibility = javaVer
+    targetCompatibility = javaVer
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = (int) javaInfo.release
+}
+
+String CHANGELOG = file("CHANGELOG.md").getText("UTF-8")
+
+tasks.register("publishCurseForge", TaskPublishCurseForge) {
+    if (!cf_project_id.isEmpty()) {
+        apiToken = System.getenv("CURSEFORGE_TOKEN")
+        disableVersionDetection()
+    
+        UploadArtifact mainFile = upload(cf_project_id, remapJar)
+        mainFile.displayName = "${archives_name}-${version}"
+        mainFile.releaseType = "release"
+        mainFile.changelog = CHANGELOG
+        mainFile.changelogType = "markdown"
+        mainFile.addModLoader(isNeo ? "NeoForge" : "Forge")
+        Iterator<String> supported = javaInfo.supported.iterator()
+        while (supported.hasNext()) {
+            mainFile.addJavaVersion(supported.next());
+        }
+        mainFile.addGameVersion(minecraft_version)
+    
+        UploadArtifact sourcesFile = mainFile.withAdditionalFile(sourcesJar)
+        sourcesFile.changelog = CHANGELOG
+        sourcesFile.changelogType = "markdown"
+    } else {
+        System.err.println("CurseForge Project ID is not provided")
+    }
+}

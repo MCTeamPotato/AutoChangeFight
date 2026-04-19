@@ -1,13 +1,15 @@
 {
   "required": true,
-  "minVersion": "0.8",
-  "package": "com.teampotato.autochangefight.mixin",
+  "package": "me.kall.autochangefight.mixin",
   "compatibilityLevel": "JAVA_8",
-  "refmap": "autochangefight.refmap.json",
+  "overwrites": {
+    "conformVisibility": false
+  },
+  "minVersion": "0.8",
   "injectors": {
     "defaultRequire": 1
   },
-  "client": [
+  "mixins": [
     "LocalPlayerPatchMixin"
   ]
 }

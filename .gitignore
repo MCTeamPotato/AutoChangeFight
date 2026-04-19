@@ -1,8 +1,6 @@
-out
-*.ipr
-*.iws
-*.iml
-.idea
+run
 build
 .gradle
-run
+.idea
+run-data
+logs
